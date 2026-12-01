@@ -1,0 +1,4 @@
+[submodule "pyamlboot"]
+	path = pyamlboot
+	url = https://github.com/M0Rf30/pyamlboot.git
+	branch = s7d-adnl

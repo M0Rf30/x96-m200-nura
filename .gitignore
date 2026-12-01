@@ -1,0 +1,11 @@
+__pycache__/
+*.img
+*.simg
+*.bin
+ramoops_*.txt
+debug-vb/vb/
+debug-vb/vb2/
+debug-vb/initfs/
+debug-vb/dbgfs/
+debug-vb/init_overlay.cpio.zst
+debug-vb/vendor_ramdisk_dbg

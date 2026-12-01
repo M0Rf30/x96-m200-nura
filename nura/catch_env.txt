@@ -1,0 +1,4 @@
+preboot_stock=run bcb_cmd; run upgrade_check;run init_display;run storeargs;run upgrade_key;bcb uboot-command;run switch_bootmode;
+adnl_prime=adnl 1000 3000
+adnl_catch=adnl 6000 3000
+preboot=run adnl_prime || run adnl_catch || run preboot_stock
