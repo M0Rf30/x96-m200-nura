@@ -1,9 +1,24 @@
-# Nura on the X96 M200 (S905A)
+# Nura on the X96 M200 (S905A, S905X5M)
 
-Tools used to port [Nura](https://nura.eco) (postmarketOS) to the X96 M200,
-S905A revision: Amlogic S7D, family 0x47, BM221 reference board, 2 GB RAM.
+Tools used to port [Nura](https://nura.eco) (postmarketOS) to the X96 M200.
 Everything runs from Linux over a USB A-A cable on the OTG port; the
 Windows-only Amlogic USB Burning Tool is not needed.
+
+One image serves every variant. All are Amlogic S7D (family 0x47) on the same
+board: external Maxio RGMII PHY, RTL8733BS WiFi/BT, same memory map. The
+`vendor_boot` carries a multi-DTB container with one entry per variant, and
+the stock U-Boot picks the one matching its `aml_dt`:
+
+| SoC | RAM | `aml_dt` | DTB | Tested |
+|---|---|---|---|---|
+| S905A | 2 GB | `s7d_s905a_bm221` | `s7d_s905a_bm221` | yes |
+| S905A | 4 GB | `s7d_s905a_bm221-4g` | `s7d_s905a_bm221_4g` | no |
+| S905X5M | 2 GB | `s7d_s905x5m_bm201-2g` | `s7d_s905x5m_x96_m200` | no |
+| S905X5M | 4 GB | `s7d_s905x5m_bm201-4g` | `s7d_s905x5m_x96_m200_4g` | no |
+
+The IDs, CPU OPP tables and memory maps are those of the stock firmware's
+device trees. Keep each box's own stock bootloader: they are signed for one
+SoC. The U-Boot env (`env` partition) shows a box's `aml_dt`.
 
 | Piece | Where |
 |---|---|
