@@ -8,7 +8,7 @@ Windows-only Amlogic USB Burning Tool is not needed.
 | Piece | Where |
 |---|---|
 | ADNL flasher (S7D burn flow, single partitions, env, slots) | `pyamlboot/` submodule, [M0Rf30/pyamlboot `s7d-adnl`](https://github.com/M0Rf30/pyamlboot/tree/s7d-adnl) |
-| Kernel and device packages | [M0Rf30/pmaports `x96-m200`](https://gitlab.nura.eco/M0Rf30/pmaports/-/tree/x96-m200): `linux-amlogic-s7d`, `device-x96-m200` |
+| Kernel and device packages | [M0Rf30/pmaports `x96-m200`](https://gitlab.nura.eco/M0Rf30/pmaports/-/tree/x96-m200): `linux-amlogic-s7d`, `device-x96-m200`, `firmware-x96-m200` (files from [M0Rf30/postmarketos-vendor-x96-m200](https://github.com/M0Rf30/postmarketos-vendor-x96-m200)) |
 | Session, flash and debug scripts | `nura/` |
 | Debug vendor_boot builder | `debug-vb/` |
 
@@ -35,6 +35,25 @@ them from `nura/`.
 4. USB networking: `ssh user@172.16.42.1`.
 
 The bootloader must stay unlocked (env `lock=10000000`).
+
+## Updating a running box: fastboot
+
+Once Nura runs, there is no need for ADNL. `reboot bootloader` on the box
+lands in U-Boot fastboot (USB `18d1:0d02`):
+
+```sh
+fastboot flash boot_b boot.img
+fastboot flash vendor_boot_b vendor_boot.img
+fastboot set_active b
+fastboot reboot
+```
+
+After `apk upgrade` of the kernel, boot-deploy leaves fresh images in
+`/boot/boot.img` and `/boot/vendor_boot.img`; copy them over and flash
+them. When slot b fails to boot, U-Boot falls back to slot a, which also
+ends in fastboot. `fastboot oem` does not run arbitrary U-Boot commands.
+
+`nura/flash_parts.py part=image ...` flashes partitions over ADNL instead.
 
 ## Reaching ADNL without power cycles
 
@@ -84,5 +103,18 @@ the A-A link catch the short windows.
 - **Blank TV**: `aml_media`/`aml_drm` are modules, so they must be in
   `modules-initfs`. The Amlogic fbdev is mmap-only: writing to `/dev/fb0`
   fails.
-- **Open**: Ethernet showed no link (`meson8b-dwmac` and the internal PHY
-  probe); the cable was not verified.
+- **Ethernet**: the jack is on an external Maxio MAE0621A RGMII PHY, not
+  the internal one. The stock v1.8.1.4 PHY driver flips the PHY clock mode
+  when the PHY is not running; the vendor tree's v1.8.1.2 lacks it, so the
+  analog side never starts and the MAC DMA reset times out. Patch 0004.
+- **WiFi**: Realtek RTL8733BS on SDIO, out-of-tree `8733bs` driver built
+  by `linux-amlogic-s7d`. It must power the module itself
+  (`set_usb_wifi_power()`, `sdio_reinit()`): nothing else does.
+- **Bluetooth**: the same module's BT is an H5 UART device on `uart_A`
+  (ttyS1): ROM lmp_subver 0x8723, hci_rev 0xf, hci_ver 0xb, firmware
+  project ID 19, values from the stock `libbt-vendor_rtl.so` patch table.
+  Patch 0005 teaches `btrtl`/`hci_h5` about it.
+- **Stock modules**: `vendor_dlkm` and friends are Amlogic EROFS with
+  compressor 14, decoded by the SoC's AMFC block. Build
+  `CONFIG_AMLOGIC_AMFC`/`CONFIG_AMLOGIC_EROFS` as modules, load them on the
+  box and loop-mount the images.
