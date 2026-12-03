@@ -53,6 +53,31 @@ them from `nura/`.
 
 The bootloader must stay unlocked (env `lock=10000000`).
 
+## Restoring stock Android (slimBOX)
+
+Use the ROM of the box's SoC: `sbx_x96_m200a_*` for the S905A,
+`sbx_x96_m200_*` for the S905X5M (the burn refuses a bootloader built for
+the other package).
+
+1. With the A-A cable connected, power the box on: on a cold boot the stock
+   U-Boot runs `usb_burning` (`adnl 1200`) and stays in burning mode while
+   a host is attached. The host lists it as `1b8e:c004`, also under
+   `fastboot devices`.
+2. `cd pyamlboot && sudo python ubt.py --img sbx_x96_m200a_atv_14_30.img
+   --wipe normal --reset`
+3. **Unlock the bootloader again.** The burn resets env `lock` to
+   `10101000` (locked), and slimBOX's modified images fail verified boot:
+   `bootm` refuses the kernel and the box stays on the logo, with
+   `userdata` and `metadata` never formatted. The slimBOX zip does this with
+   `fastboot flashing unlock`; the same from burning mode:
+   `sudo python adnl-part.py --reset env lock=10100000` (sets it, runs
+   `saveenv`, reboots).
+4. Unplug the A-A cable: with it connected every power-on stops in
+   burning mode, which looks like "stuck in fastboot".
+
+`nura/storeboot_steps.py a --bootm` runs the steps of `storeboot` one by one
+and shows which fails; it is how the locked `bootm` was found.
+
 ## Updating a running box: fastboot
 
 Once Nura runs, there is no need for ADNL. `reboot bootloader` on the box
