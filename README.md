@@ -26,6 +26,8 @@ SoC. The U-Boot env (`env` partition) shows a box's `aml_dt`.
 | Kernel and device packages | [M0Rf30/pmaports `x96-m200`](https://gitlab.nura.eco/M0Rf30/pmaports/-/tree/x96-m200): `linux-amlogic-s7d`, `device-x96-m200`, `firmware-x96-m200` (files from [M0Rf30/postmarketos-vendor-x96-m200](https://github.com/M0Rf30/postmarketos-vendor-x96-m200)) |
 | Session, flash and debug scripts | `nura/` |
 | Debug vendor_boot builder | `debug-vb/` |
+| Mainline kernel (7.2.14 + S7D support) | [M0Rf30/linux `x96-m200/7.2.14`](https://github.com/M0Rf30/linux/tree/x96-m200/7.2.14) |
+| Mainline test loop (kexec, RAM log) | `mainline/` |
 
 Clone with `git clone --recursive`. The scripts import `../pyamlboot`, so run
 them from `nura/`.
@@ -105,6 +107,63 @@ the A-A link catch the short windows.
 - The others (`session3/4.py`, `prep_try.py`, `real_boot.py`,
   `fdt_tests.py`, `storeboot_steps.py`, `eth_session.py`, `regdump.py`)
   record earlier boot-bring-up experiments.
+
+## Mainline
+
+The S905A box boots mainline Linux 7.2.14 to the full Nura userspace
+(systemd, SSH): eMMC in HS200, Ethernet at 1 Gbps through the Maxio PHY.
+The kernel branch adds the S6/S7/S7D reset controller, the S7 and new S7D
+clock controllers (PLL and peripherals), Maxio MAE0621A-Q2C PHY support,
+S7 PWM, and the S7D and X96 M200 device trees.
+
+Not working yet: USB (the Corigine "CRG" controller has no mainline
+driver), WiFi/BT, HDMI, audio. A software reboot can hang the SoC, and so
+can opening `/dev/watchdog`.
+
+### Test loop without UART or flashing
+
+The box runs vendor Nura from slot b; mainline is started from it with
+kexec, so a hung mainline costs no power cycle:
+
+- `linux-amlogic-s7d` r8 adds `keep_on_kexec` to the vendor watchdog
+  driver: the watchdog keeps running into the new kernel. Mainline's own
+  driver takes it over and feeds it until `watchdog.open_timeout` expires,
+  since nothing in userspace opens it; then the SoC resets into vendor Nura.
+  Keep the same working kernel on both slots so a fallback by U-Boot never
+  lands on a test image.
+- `mainline/ml_try.sh NAME [nodes]` copies the DTB with the given nodes
+  disabled, kexecs `Image` with it and reports when vendor Nura is back.
+  Disabling nodes bisects a hang.
+- `mainline/ml_log.sh` prints what mainline logged. Mainline keeps its
+  ramoops console in the vendor's ramoops dmesg zone (`0x7400000`, 192 KB),
+  which survives a warm reset and which the vendor kernel only writes on
+  panic. `memprobe/` is the out-of-tree module that reads it from the
+  vendor kernel. The mainline journal also persists on the shared rootfs:
+  `journalctl -b -1` on vendor Nura.
+- `mainline/mini-init` replaces the init of a pmOS initramfs: it waits for
+  the drivers, logs the block devices and an Ethernet test (DHCP, ARP) to
+  the kernel log, then waits for the watchdog reset. For the full system
+  use the plain pmOS vendor ramdisk: `debug-vb/diag_mainline.sh` brings
+  `eth0` up in the initramfs, after which NetworkManager treats it as
+  externally configured and never runs DHCP. Mainline gets another DHCP
+  lease than vendor Nura (here `.31` instead of `.19`).
+
+### Mainline findings
+
+- **Every peripheral sits in a power domain** of the secure power
+  controller: `PWRC_S7D_SSD_EMMC_C_ID` (eMMC), `PWRC_S7D_EMMC_B_ID` (SD),
+  `PWRC_S7D_EMMC_A_ID` (SDIO), `PWRC_S7D_ETH_ID`. A node that does not claim
+  its domain dies about 1 ms after the late initcalls: genpd's
+  `sync_state()` powers off unclaimed domains, `pd_ignore_unused`
+  notwithstanding. Register reads then raise a synchronous external abort.
+- **The HIFI1 PLL must not be reprogrammed while it runs**: the meson PLL
+  init sequence on it froze the whole SoC, watchdog included.
+- **The eMMC controller is a "v8" one** (`amlogic,meson-v8-mmc` in the
+  vendor tree). Mainline's AXG driver works with it in HS200; its registers
+  from `0x40` up only respond while the source clock (`NAND_CLK_CTRL`
+  bit 7) runs.
+- **kexec needs no pinctrl or clock hand-over**: U-Boot and vendor Nura
+  leave the clocks mainline needs running (`clk_ignore_unused` for now).
 
 ## Findings
 

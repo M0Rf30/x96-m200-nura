@@ -1,0 +1,23 @@
+#!/bin/busybox sh
+# Bisect init: let async driver probes finish, test Ethernet, log counters,
+# then wait for the hardware watchdog reset (a software reboot can hang).
+bb=/bin/busybox
+$bb mount -t proc proc /proc
+$bb mount -t sysfs sys /sys
+$bb mount -t devtmpfs dev /dev
+echo "NURA-MARKER mainline init reached" > /dev/kmsg
+$bb sleep 5
+echo "NURA-BLK $($bb ls /sys/block | $bb tr '\n' ' ')" > /dev/kmsg
+$bb ip link set eth0 up
+$bb sleep 6
+$bb udhcpc -i eth0 -n -q -t 5 -T 2 -s /bin/true 2>&1 | while read -r l; do echo "NURA-DHCP $l" > /dev/kmsg; done
+$bb ip addr add 192.168.0.250/24 dev eth0
+$bb arping -c 3 -I eth0 192.168.0.1 2>&1 | while read -r l; do echo "NURA-ARP $l" > /dev/kmsg; done
+s=/sys/class/net/eth0/statistics
+for f in rx_packets rx_bytes rx_errors rx_crc_errors rx_frame_errors rx_dropped rx_missed_errors tx_packets tx_bytes tx_errors tx_carrier_errors; do
+	echo "NURA-STAT $f=$(cat $s/$f)" > /dev/kmsg
+done
+echo "NURA-LINK $(cat /sys/class/net/eth0/operstate) $(cat /sys/class/net/eth0/speed)" > /dev/kmsg
+# Never open /dev/watchdog (that reprograms it wrongly on S7D): the kernel
+# stops feeding it at watchdog.open_timeout and the SoC resets.
+while :; do $bb sleep 60; done
