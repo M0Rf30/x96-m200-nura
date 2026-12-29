@@ -142,8 +142,17 @@ clock controllers (PLL and peripherals), Maxio MAE0621A-Q2C PHY support,
 S7 PWM, and the S7D and X96 M200 device trees.
 
 Not working yet: USB (the Corigine "CRG" controller has no mainline
-driver), Bluetooth, HDMI, audio. Ethernet drops some packets (5% of pings in
-one test) without counting errors on either side.
+driver), HDMI, audio. Ethernet works, but the test unit's link is unreliable
+with two different cables; the vendor kernel shows the same PHY idle errors, so
+a cable, port or board fault is more likely than a mainline bug.
+
+Bluetooth (the RTL8733BS's UART half, on uart_A) works with `hci_h5` and
+`btrtl`: it needs `CONFIG_BT_HCIUART_3WIRE`, `CONFIG_BT_HCIUART_RTL` and
+`rtl_bt/rtl8733bs_{fw,config}.bin` from `firmware-x96-m200`. Scanning is
+tested, pairing is not. `mainline/bttest.sh` checks it.
+
+`mainline/ml_boot.sh` installs a build on a box running vendor Nura, boots it
+with kexec and finds it on WiFi, so Ethernet is not needed.
 
 WiFi (RTL8733BS, SDIO `024c:b733`) works with Realtek's out-of-tree driver:
 
@@ -153,6 +162,8 @@ WiFi (RTL8733BS, SDIO `024c:b733`) works with Realtek's out-of-tree driver:
   KCFLAGS=-Wno-error modules`. It needs no firmware files.
 - The kernel's modules must be installed: the SDIO power sequence waits for
   `reset-gpio`. It also needs the 32.768 kHz clock from PWM_E on GPIOX_16.
+- Installed under `/usr/lib/modules/7.2.14/updates` (then `depmod 7.2.14`), it
+  loads at boot by itself.
 - `mainline/wifitest.sh` loads the driver and scans; `mainline/tput.sh`
   copies data both ways and compares checksums. Over SSH on 5 GHz:
   75 Mbit/s to the box, 51 Mbit/s from it, with the bus in SD high-speed
