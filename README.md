@@ -142,8 +142,17 @@ clock controllers (PLL and peripherals), Maxio MAE0621A-Q2C PHY support,
 S7 PWM, and the S7D and X96 M200 device trees.
 
 Not working yet: USB (the Corigine "CRG" controller has no mainline
-driver), WiFi/BT, HDMI, audio. A software reboot can hang the SoC, and so
-can opening `/dev/watchdog`.
+driver), WiFi/BT, HDMI, audio.
+
+Reboot (`systemctl reboot`, `sysrq-b`) and `/dev/watchdog` work with the
+stock mainline drivers: PSCI resets the SoC with all CPUs online, also with
+the eMMC under load, and the watchdog resets it when it is no longer fed.
+Hangs seen during the early bring-up no longer reproduce.
+
+U-Boot falls back to the other slot when a slot runs out of boot tries, and
+Nura does not mark its slot as good. After restoring stock Android, flash
+`boot`, `vendor_boot`, `init_boot` and `vbmeta` to **both** slots, or the box
+ends up in an Android slot whose `super` was overwritten.
 
 ### Test loop without UART or flashing
 
