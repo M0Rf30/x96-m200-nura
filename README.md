@@ -139,12 +139,29 @@ The S905A box boots mainline Linux 7.2.14 to the full Nura userspace
 (systemd, SSH): eMMC in HS200, Ethernet at 1 Gbps through the Maxio PHY.
 The kernel branch adds the S6/S7/S7D reset controller, the S7 and new S7D
 clock controllers (PLL and peripherals), Maxio MAE0621A-Q2C PHY support,
-S7 PWM, and the S7D and X96 M200 device trees.
+S7 PWM, S7D USB, and the S7D and X96 M200 device trees.
 
-Not working yet: USB (the Corigine "CRG" controller has no mainline
-driver), HDMI, audio. Ethernet works, but the test unit's link is unreliable
+Not working yet: HDMI, audio. Ethernet works, but the test unit's link is unreliable
 with two different cables; the vendor kernel shows the same PHY idle errors, so
 a cable, port or board fault is more likely than a mainline bug.
+
+USB (kernel options `PHY_MESON_S7D_USB2`, `USB_XHCI_PLATFORM`, `USB_CRG_UDC`,
+`USB_CONFIGFS`):
+
+- OTG port, device mode: `ssh user@172.16.42.1` works as on the vendor
+  kernel, at 332 Mbit/s from the box and 254 Mbit/s to it. The driver is
+  Amlogic's Corigine transfer core with a new probe, pullup and recovery
+  path. Host mode on this port is not supported.
+- Host port: the controller, PHY and 5 V supply come up, but no device has
+  been plugged in yet. `mainline/usbtest.sh` prints its state.
+- The PHY PLLs only lock with their crystal inputs enabled; those are SCMI
+  clocks 3 and 7 (host), 9 and 6 (OTG).
+- The device controller hangs when transfers are queued behind a zero length
+  packet, so the driver sets `quirk_zlp_not_supp`. The vendor driver queues
+  such packets; its transfers stall now and then too.
+- `f_ncm` could leave the last packets of a transfer unsent for many seconds
+  when all its requests were busy. That is a mainline bug, not specific to
+  this controller; the branch fixes it.
 
 Bluetooth (the RTL8733BS's UART half, on uart_A) works with `hci_h5` and
 `btrtl`: it needs `CONFIG_BT_HCIUART_3WIRE`, `CONFIG_BT_HCIUART_RTL` and
