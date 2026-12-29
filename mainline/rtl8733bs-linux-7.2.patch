@@ -1,0 +1,358 @@
+diff --git a/Makefile b/Makefile
+index 9b192f4..066dafc 100644
+--- a/Makefile
++++ b/Makefile
+@@ -2593,7 +2593,9 @@ $(foreach flag,$(EXTRA_CFLAGS),\
+ )
+ _INC_CFLAGS := \
+ $(foreach flag,$(subst -I,,$(_INC_CFLAGS)),\
+- $(shell if test -d $(srctree)/$(flag); then echo -I$$(cd $(srctree)/$(flag) && pwd); else echo -I$(flag); fi)\
++ $(shell if test -d $(CURDIR)/$(flag); then echo -I$$(cd $(CURDIR)/$(flag) && pwd); else echo -I$(flag); fi)\
+ )
+ EXTRA_CFLAGS := $(_EXTRA_CFLAGS) $(_INC_CFLAGS)
++# kbuild ignores EXTRA_CFLAGS since Linux 6.15
++ccflags-y += $(EXTRA_CFLAGS)
+ endif
+diff --git a/core/crypto/sha256.c b/core/crypto/sha256.c
+index ea5d9e3..b2e63d7 100644
+--- a/core/crypto/sha256.c
++++ b/core/crypto/sha256.c
+@@ -97,7 +97,7 @@ int hmac_sha256_vector(const u8 *key, size_t key_len, size_t num_elem,
+  * @mac: Buffer for the hash (32 bytes)
+  * Returns: 0 on success, -1 on failure
+  */
+-int hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
++int rtw_hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
+ 		size_t data_len, u8 *mac)
+ {
+ 	return hmac_sha256_vector(key, key_len, 1, &data, &data_len, mac);
+diff --git a/core/crypto/sha256.h b/core/crypto/sha256.h
+index 5219022..6f64097 100644
+--- a/core/crypto/sha256.h
++++ b/core/crypto/sha256.h
+@@ -13,7 +13,7 @@
+ 
+ int hmac_sha256_vector(const u8 *key, size_t key_len, size_t num_elem,
+ 		       const u8 *addr[], const size_t *len, u8 *mac);
+-int hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
++int rtw_hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
+ 		size_t data_len, u8 *mac);
+ int sha256_prf(const u8 *key, size_t key_len, const char *label,
+ 	       const u8 *data, size_t data_len, u8 *buf, size_t buf_len);
+diff --git a/core/rtw_br_ext.c b/core/rtw_br_ext.c
+index 2738340..6beff23 100644
+--- a/core/rtw_br_ext.c
++++ b/core/rtw_br_ext.c
+@@ -83,13 +83,17 @@
+ -----------------------------------------------------------------*/
+ 
+ 
++/* The kernel no longer sees the flexible members of these UAPI structs */
++#define PPPOE_TAGS(ph)		((struct pppoe_tag *)((ph) + 1))
++#define PPPOE_TAG_DATA(tag)	((char *)((tag) + 1))
++
+ /* Find a tag in pppoe frame and return the pointer */
+ static __inline__ unsigned char *__nat25_find_pppoe_tag(struct pppoe_hdr *ph, unsigned short type)
+ {
+ 	unsigned char *cur_ptr, *start_ptr;
+ 	unsigned short tagLen, tagType;
+ 
+-	start_ptr = cur_ptr = (unsigned char *)ph->tag;
++	start_ptr = cur_ptr = (unsigned char *)PPPOE_TAGS(ph);
+ 	while ((cur_ptr - start_ptr) < ntohs(ph->length)) {
+ 		/* prevent un-alignment access */
+ 		tagType = (unsigned short)((cur_ptr[0] << 8) + cur_ptr[1]);
+@@ -115,9 +119,9 @@ static __inline__ int __nat25_add_pppoe_tag(struct sk_buff *skb, struct pppoe_ta
+ 
+ 	skb_put(skb, data_len);
+ 	/* have a room for new tag */
+-	memmove(((unsigned char *)ph->tag + data_len), (unsigned char *)ph->tag, ntohs(ph->length));
++	memmove(((unsigned char *)PPPOE_TAGS(ph) + data_len), (unsigned char *)PPPOE_TAGS(ph), ntohs(ph->length));
+ 	ph->length = htons(ntohs(ph->length) + data_len);
+-	memcpy((unsigned char *)ph->tag, tag, data_len);
++	memcpy((unsigned char *)PPPOE_TAGS(ph), tag, data_len);
+ 	return data_len;
+ }
+ 
+@@ -1150,8 +1154,8 @@ int nat25_db_handle(_adapter *priv, struct sk_buff *skb, int method)
+ 								return -1;
+ 							}
+ 
+-							memcpy(tag->tag_data + MAGIC_CODE_LEN + RTL_RELAY_TAG_LEN,
+-							       pOldTag->tag_data, old_tag_len);
++							memcpy(PPPOE_TAG_DATA(tag) + MAGIC_CODE_LEN + RTL_RELAY_TAG_LEN,
++							       PPPOE_TAG_DATA(pOldTag), old_tag_len);
+ 
+ 							if (skb_pull_and_merge(skb, (unsigned char *)pOldTag, TAG_HDR_LEN + old_tag_len) < 0) {
+ 								DEBUG_ERR("call skb_pull_and_merge() failed in PADI/R packet!\n");
+@@ -1164,9 +1168,9 @@ int nat25_db_handle(_adapter *priv, struct sk_buff *skb, int method)
+ 						tag->tag_len = htons(MAGIC_CODE_LEN + RTL_RELAY_TAG_LEN + old_tag_len);
+ 
+ 						/* insert the magic_code+client mac in relay tag */
+-						pMagic = (unsigned short *)tag->tag_data;
++						pMagic = (unsigned short *)PPPOE_TAG_DATA(tag);
+ 						*pMagic = htons(MAGIC_CODE);
+-						memcpy(tag->tag_data + MAGIC_CODE_LEN, skb->data + ETH_ALEN, ETH_ALEN);
++						memcpy(PPPOE_TAG_DATA(tag) + MAGIC_CODE_LEN, skb->data + ETH_ALEN, ETH_ALEN);
+ 
+ 						/* Add relay tag */
+ 						if (__nat25_add_pppoe_tag(skb, tag) < 0)
+@@ -1227,14 +1231,14 @@ int nat25_db_handle(_adapter *priv, struct sk_buff *skb, int method)
+ 						return -1;
+ 					}
+ 
+-					pMagic = (unsigned short *)tag->tag_data;
++					pMagic = (unsigned short *)PPPOE_TAG_DATA(tag);
+ 					if (ntohs(*pMagic) != MAGIC_CODE) {
+ 						DEBUG_ERR("Can't find MAGIC_CODE in %s packet!\n",
+ 							(ph->code == PADO_CODE ? "PADO" : "PADS"));
+ 						return -1;
+ 					}
+ 
+-					memcpy(skb->data, tag->tag_data + MAGIC_CODE_LEN, ETH_ALEN);
++					memcpy(skb->data, PPPOE_TAG_DATA(tag) + MAGIC_CODE_LEN, ETH_ALEN);
+ 
+ 					if (tagLen > MAGIC_CODE_LEN + RTL_RELAY_TAG_LEN)
+ 						offset = TAG_HDR_LEN;
+diff --git a/include/osdep_service_linux.h b/include/osdep_service_linux.h
+index e693552..73b289a 100644
+--- a/include/osdep_service_linux.h
++++ b/include/osdep_service_linux.h
+@@ -359,6 +359,24 @@ __inline static _list	*get_list_head(_queue	*queue)
+ 	return &(queue->queue);
+ }
+ 
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0))
++#define del_timer(t)		timer_delete(t)
++#define del_timer_sync(t)	timer_delete_sync(t)
++#endif
++
++/* strncpy() is gone from the kernel; checked against 7.2 */
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0))
++static inline char *rtw_strncpy(char *dst, const char *src, size_t n)
++{
++	size_t len = strnlen(src, n);
++
++	memcpy(dst, src, len);
++	memset(dst + len, 0, n - len);
++	return dst;
++}
++#define strncpy(dst, src, n)	rtw_strncpy(dst, src, n)
++#endif
++
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0))
+ static inline void timer_hdl(struct timer_list *in_timer)
+ #else
+@@ -366,7 +384,7 @@ static inline void timer_hdl(unsigned long cntx)
+ #endif
+ {
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0))
+-	_timer *ptimer = from_timer(ptimer, in_timer, timer);
++	_timer *ptimer = container_of(in_timer, _timer, timer);
+ #else
+ 	_timer *ptimer = (_timer *)cntx;
+ #endif
+diff --git a/os_dep/linux/ioctl_cfg80211.c b/os_dep/linux/ioctl_cfg80211.c
+index 3f68f53..f9b6327 100644
+--- a/os_dep/linux/ioctl_cfg80211.c
++++ b/os_dep/linux/ioctl_cfg80211.c
+@@ -5279,7 +5279,11 @@ void rtw_cfg80211_indicate_sta_assoc(_adapter *padapter, u8 *pmgmt_frame, uint f
+ 		sinfo.filled = STATION_INFO_ASSOC_REQ_IES;
+ 		sinfo.assoc_req_ies = pmgmt_frame + WLAN_HDR_A3_LEN + ie_offset;
+ 		sinfo.assoc_req_ies_len = frame_len - WLAN_HDR_A3_LEN - ie_offset;
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0))
++		cfg80211_new_sta(ndev->ieee80211_ptr, get_addr2_ptr(pmgmt_frame), &sinfo, GFP_ATOMIC);
++#else
+ 		cfg80211_new_sta(ndev, get_addr2_ptr(pmgmt_frame), &sinfo, GFP_ATOMIC);
++#endif
+ 	}
+ #else /* defined(RTW_USE_CFG80211_STA_EVENT) */
+ 	channel = pmlmeext->cur_channel;
+@@ -5325,7 +5329,11 @@ void rtw_cfg80211_indicate_sta_disassoc(_adapter *padapter, const u8 *da, unsign
+ 	RTW_INFO(FUNC_ADPT_FMT"\n", FUNC_ADPT_ARG(padapter));
+ 
+ #if defined(RTW_USE_CFG80211_STA_EVENT) || defined(COMPAT_KERNEL_RELEASE)
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0))
++	cfg80211_del_sta(ndev->ieee80211_ptr, da, GFP_ATOMIC);
++#else
+ 	cfg80211_del_sta(ndev, da, GFP_ATOMIC);
++#endif
+ #else /* defined(RTW_USE_CFG80211_STA_EVENT) */
+ 	channel = pmlmeext->cur_channel;
+ 	freq = rtw_ch2freq(channel);
+@@ -10800,6 +10808,122 @@ static int cfg80211_rtw_channel_switch(struct wiphy *wiphy,
+ #endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 12, 0)) */
+ #endif /* CONFIG_AP_MODE */
+ 
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0))
++/*
++ * Key and station ops take a wireless_dev, and several others gained a radio
++ * index, link ID, net_device or RX address that this driver has no use for.
++ * Checked against 7.2.
++ */
++static int rtw_ops_add_key(struct wiphy *wiphy, struct wireless_dev *wdev,
++	int link_id, u8 key_index, bool pairwise, const u8 *mac_addr,
++	struct key_params *params)
++{
++	return cfg80211_rtw_add_key(wiphy, wdev->netdev, link_id, key_index,
++		pairwise, mac_addr, params);
++}
++#define cfg80211_rtw_add_key rtw_ops_add_key
++
++static int rtw_ops_get_key(struct wiphy *wiphy, struct wireless_dev *wdev,
++	int link_id, u8 key_index, bool pairwise, const u8 *mac_addr,
++	void *cookie, void (*callback)(void *cookie, struct key_params *))
++{
++	return cfg80211_rtw_get_key(wiphy, wdev->netdev, link_id, key_index,
++		pairwise, mac_addr, cookie, callback);
++}
++#define cfg80211_rtw_get_key rtw_ops_get_key
++
++static int rtw_ops_del_key(struct wiphy *wiphy, struct wireless_dev *wdev,
++	int link_id, u8 key_index, bool pairwise, const u8 *mac_addr)
++{
++	return cfg80211_rtw_del_key(wiphy, wdev->netdev, link_id, key_index,
++		pairwise, mac_addr);
++}
++#define cfg80211_rtw_del_key rtw_ops_del_key
++
++static int rtw_ops_set_default_mgmt_key(struct wiphy *wiphy,
++	struct wireless_dev *wdev, int link_id, u8 key_index)
++{
++	return cfg80211_rtw_set_default_mgmt_key(wiphy, wdev->netdev, link_id,
++		key_index);
++}
++#define cfg80211_rtw_set_default_mgmt_key rtw_ops_set_default_mgmt_key
++
++static int rtw_ops_get_station(struct wiphy *wiphy, struct wireless_dev *wdev,
++	const u8 *mac, struct station_info *sinfo)
++{
++	return cfg80211_rtw_get_station(wiphy, wdev->netdev, mac, sinfo);
++}
++#define cfg80211_rtw_get_station rtw_ops_get_station
++
++static int rtw_ops_set_wiphy_params(struct wiphy *wiphy, int radio_idx,
++	u32 changed)
++{
++	return cfg80211_rtw_set_wiphy_params(wiphy, changed);
++}
++#define cfg80211_rtw_set_wiphy_params rtw_ops_set_wiphy_params
++
++static int rtw_ops_set_txpower(struct wiphy *wiphy, struct wireless_dev *wdev,
++	int radio_idx, enum nl80211_tx_power_setting type, int mbm)
++{
++	return cfg80211_rtw_set_txpower(wiphy, wdev, type, mbm);
++}
++#define cfg80211_rtw_set_txpower rtw_ops_set_txpower
++
++static int rtw_ops_get_txpower(struct wiphy *wiphy, struct wireless_dev *wdev,
++	int radio_idx, unsigned int link_id, int *dbm)
++{
++	return cfg80211_rtw_get_txpower(wiphy, wdev, dbm);
++}
++#define cfg80211_rtw_get_txpower rtw_ops_get_txpower
++
++#ifdef CONFIG_AP_MODE
++static int rtw_ops_add_station(struct wiphy *wiphy, struct wireless_dev *wdev,
++	const u8 *mac, struct station_parameters *params)
++{
++	return cfg80211_rtw_add_station(wiphy, wdev->netdev, mac, params);
++}
++#define cfg80211_rtw_add_station rtw_ops_add_station
++
++static int rtw_ops_del_station(struct wiphy *wiphy, struct wireless_dev *wdev,
++	struct station_del_parameters *params)
++{
++	return cfg80211_rtw_del_station(wiphy, wdev->netdev, params);
++}
++#define cfg80211_rtw_del_station rtw_ops_del_station
++
++static int rtw_ops_change_station(struct wiphy *wiphy,
++	struct wireless_dev *wdev, const u8 *mac,
++	struct station_parameters *params)
++{
++	return cfg80211_rtw_change_station(wiphy, wdev->netdev, mac, params);
++}
++#define cfg80211_rtw_change_station rtw_ops_change_station
++
++static int rtw_ops_dump_station(struct wiphy *wiphy, struct wireless_dev *wdev,
++	int idx, u8 *mac, struct station_info *sinfo)
++{
++	return cfg80211_rtw_dump_station(wiphy, wdev->netdev, idx, mac, sinfo);
++}
++#define cfg80211_rtw_dump_station rtw_ops_dump_station
++#endif /* CONFIG_AP_MODE */
++
++static int rtw_ops_set_monitor_channel(struct wiphy *wiphy,
++	struct net_device *ndev, struct cfg80211_chan_def *chandef)
++{
++	return cfg80211_rtw_set_monitor_channel(wiphy, chandef);
++}
++#define cfg80211_rtw_set_monitor_channel rtw_ops_set_monitor_channel
++
++static int rtw_ops_remain_on_channel(struct wiphy *wiphy,
++	struct wireless_dev *wdev, struct ieee80211_channel *channel,
++	unsigned int duration, u64 *cookie, const u8 *rx_addr)
++{
++	return cfg80211_rtw_remain_on_channel(wiphy, wdev, channel, duration,
++		cookie);
++}
++#define cfg80211_rtw_remain_on_channel rtw_ops_remain_on_channel
++#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)) */
++
+ static struct cfg80211_ops rtw_cfg80211_ops = {
+ 	.change_virtual_intf = cfg80211_rtw_change_iface,
+ 	.add_key = cfg80211_rtw_add_key,
+diff --git a/os_dep/linux/mlme_linux.c b/os_dep/linux/mlme_linux.c
+index 6fd24e8..735077f 100644
+--- a/os_dep/linux/mlme_linux.c
++++ b/os_dep/linux/mlme_linux.c
+@@ -412,7 +412,7 @@ int hostapd_mode_init(_adapter *padapter)
+ 	mac[4] = 0x11;
+ 	mac[5] = 0x12;
+ 
+-	_rtw_memcpy(pnetdev->dev_addr, mac, ETH_ALEN);
++	eth_hw_addr_set(pnetdev, mac);
+ 
+ 
+ 	rtw_netif_carrier_off(pnetdev);
+diff --git a/os_dep/linux/os_intfs.c b/os_dep/linux/os_intfs.c
+index 3eb3ae1..a3ee6cc 100644
+--- a/os_dep/linux/os_intfs.c
++++ b/os_dep/linux/os_intfs.c
+@@ -1693,7 +1693,7 @@ static int rtw_net_set_mac_address(struct net_device *pnetdev, void *addr)
+ 	}
+ 
+ 	_rtw_memcpy(adapter_mac_addr(padapter), sa->sa_data, ETH_ALEN); /* set mac addr to adapter */
+-	_rtw_memcpy(pnetdev->dev_addr, sa->sa_data, ETH_ALEN); /* set mac addr to net_device */
++	eth_hw_addr_set(pnetdev, sa->sa_data); /* set mac addr to net_device */
+ 
+ 	rtw_hal_set_hw_macaddr(padapter, sa->sa_data);
+ 
+@@ -2224,7 +2224,7 @@ int rtw_os_ndev_register(_adapter *adapter, const char *name)
+ 	/* alloc netdev name */
+ 	rtw_init_netdev_name(ndev, name);
+ 
+-	_rtw_memcpy(ndev->dev_addr, adapter_mac_addr(adapter), ETH_ALEN);
++	eth_hw_addr_set(ndev, adapter_mac_addr(adapter));
+ 
+ 	/* Tell the network stack we exist */
+ 
+@@ -3303,7 +3303,7 @@ int _netdev_vir_if_open(struct net_device *pnetdev)
+ 		rtw_mbid_camid_alloc(padapter, adapter_mac_addr(padapter));
+ #endif
+ 		rtw_init_wifidirect_addrs(padapter, adapter_mac_addr(padapter), adapter_mac_addr(padapter));
+-		_rtw_memcpy(pnetdev->dev_addr, adapter_mac_addr(padapter), ETH_ALEN);
++		eth_hw_addr_set(pnetdev, adapter_mac_addr(padapter));
+ 	}
+ #endif /*CONFIG_PLATFORM_INTEL_BYT*/
+ 
+@@ -4059,7 +4059,7 @@ int _netdev_open(struct net_device *pnetdev)
+ 		rtw_mbid_camid_alloc(padapter, adapter_mac_addr(padapter));
+ #endif
+ 		rtw_init_wifidirect_addrs(padapter, adapter_mac_addr(padapter), adapter_mac_addr(padapter));
+-		_rtw_memcpy(pnetdev->dev_addr, adapter_mac_addr(padapter), ETH_ALEN);
++		eth_hw_addr_set(pnetdev, adapter_mac_addr(padapter));
+ #endif /* CONFIG_PLATFORM_INTEL_BYT */
+ 
+ 		rtw_clr_surprise_removed(padapter);

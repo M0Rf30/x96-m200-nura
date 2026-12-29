@@ -142,7 +142,21 @@ clock controllers (PLL and peripherals), Maxio MAE0621A-Q2C PHY support,
 S7 PWM, and the S7D and X96 M200 device trees.
 
 Not working yet: USB (the Corigine "CRG" controller has no mainline
-driver), WiFi/BT, HDMI, audio.
+driver), Bluetooth, HDMI, audio. Ethernet drops some packets (5% of pings in
+one test) without counting errors on either side.
+
+WiFi (RTL8733BS, SDIO `024c:b733`) works with Realtek's out-of-tree driver:
+
+- Driver: [AveyondFly/RTL8733BS_WiFi_linux_v5.14.1.1-46](https://github.com/AveyondFly/RTL8733BS_WiFi_linux_v5.14.1.1-46)
+  at `5862f27` plus `mainline/rtl8733bs-linux-7.2.patch`. Build it with
+  `make -C <kernel> M=$PWD ARCH=arm64 CROSS_COMPILE=... CONFIG_RTL8733BS=m
+  KCFLAGS=-Wno-error modules`. It needs no firmware files.
+- The kernel's modules must be installed: the SDIO power sequence waits for
+  `reset-gpio`. It also needs the 32.768 kHz clock from PWM_E on GPIOX_16.
+- `mainline/wifitest.sh` loads the driver and scans; `mainline/tput.sh`
+  copies data both ways and compares checksums. Over SSH on 5 GHz:
+  75 Mbit/s to the box, 51 Mbit/s from it, with the bus in SD high-speed
+  mode (50 MHz, 4 bits). The vendor device tree also allows SDR50/SDR104.
 
 Reboot (`systemctl reboot`, `sysrq-b`) and `/dev/watchdog` work with the
 stock mainline drivers: PSCI resets the SoC with all CPUs online, also with
