@@ -139,9 +139,9 @@ The S905A box boots mainline Linux 7.2.14 to the full Nura userspace
 (systemd, SSH): eMMC in HS200, Ethernet at 1 Gbps through the Maxio PHY.
 The kernel branch adds the S6/S7/S7D reset controller, the S7 and new S7D
 clock controllers (PLL and peripherals), Maxio MAE0621A-Q2C PHY support,
-S7 PWM, S7D USB, and the S7D and X96 M200 device trees.
+S7 PWM, S7D USB, S7D HDMI, and the S7D and X96 M200 device trees.
 
-Not working yet: HDMI, audio. Ethernet works, but the test unit's link is unreliable
+Not working yet: audio. HDMI has not been tried with a real screen. Ethernet works, but the test unit's link is unreliable
 with two different cables; the vendor kernel shows the same PHY idle errors, so
 a cable, port or board fault is more likely than a mainline bug.
 
@@ -162,6 +162,23 @@ USB (kernel options `PHY_MESON_S7D_USB2`, `USB_XHCI_PLATFORM`, `USB_CRG_UDC`,
 - `f_ncm` could leave the last packets of a transfer unsent for many seconds
   when all its requests were busy. That is a mainline bug, not specific to
   this controller; the branch fixes it.
+
+HDMI (`DRM_MESON`, `DRM_MESON_S7D_HDMI`): 8-bit RGB up to 340 MHz TMDS (4K30).
+No 4K60, audio, CEC or HDCP.
+
+- Tested without a screen: a forced mode plus the transmitter's own pixel
+  capture give the right colours and refresh rate at 480p, 720p, 1080p, 1200p
+  and 4K30. The signal on the connector, EDID reads and hot plug are untested.
+- The display registers hang the bus while the VPU clock is gated, and the
+  vendor kernel leaves it gated across a kexec.
+- The vendor kernel also leaves the display's register DMA armed; it then
+  overwrites the OSD setup at every vsync until the driver stops it.
+- `VIU_OSD_BLEND_DUMMY_ALPHA` scales the OSD on S7D: 0 gives a black screen.
+- `mainline/hdmiforce.py 1 <command>` sets 1080p60 with colour bars and holds
+  it while the command runs (`MODE=720p` and others). `hdmidump.py` dumps the
+  registers and samples the bars; it needs `smcreg/` (debug module for the
+  registers behind the secure monitor) and `vpuregs.txt`. `hdmiref.sh` makes
+  the same dump on the vendor kernel.
 
 Bluetooth (the RTL8733BS's UART half, on uart_A) works with `hci_h5` and
 `btrtl`: it needs `CONFIG_BT_HCIUART_3WIRE`, `CONFIG_BT_HCIUART_RTL` and
